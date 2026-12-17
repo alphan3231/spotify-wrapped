@@ -99,7 +99,7 @@ export function buildReceipt(s, meta = {}) {
     const total = C.byHour.reduce((a, b) => a + b, 0) || 1;
     C.byHour.map((ms, h) => ({ ms, h })).sort((a, b) => b.ms - a.ms).slice(0, 5)
       .forEach(({ ms, h }) => row(hour(h), `${pct(ms / total)} of your listening`));
-    note('Times use the time zone picked on the receipt.');
+    note("Times are in your device's time zone.");
   });
 
   const O = s.obsession;
@@ -197,13 +197,13 @@ export function buildReceipt(s, meta = {}) {
   });
 
   section(S, 'bill', 'The bill', ({ row, total }) => {
-    if (s.cost) row(`Premium, ${s.cost.months} months at $${s.cost.price.toFixed(2)}`, '$' + (s.cost.price * s.cost.months).toFixed(2));
+    if (s.cost) row(`${meta.source === 'apple' ? 'Apple Music' : 'Premium'}, ${s.cost.months} months at $${s.cost.price.toFixed(2)}`, '$' + (s.cost.price * s.cost.months).toFixed(2));
     total('Total hours', n(T.ms / 3_600_000));
     if (s.cost) total('Cost per hour', '$' + s.cost.perHour.toFixed(2));
   }, ({ row, note }) => {
     if (s.cost) row('Cost per play', '$' + s.cost.perPlay.toFixed(3));
     row('Hours per month', n(T.ms / 3_600_000 / Math.max(1, s.cost?.months || 12)));
-    note('Change the monthly price on the receipt to match what you pay.');
+    if (!s.cost) note('Add what you pay a month in Settings to see the cost per hour.');
   });
 
   const foot = [{ t: 'gap' }, { t: 'sub', text: 'Thank you for listening' }, { t: 'sub', text: 'No refunds on skipped songs' }, { t: 'barcode', seed: orderNo(s) }];

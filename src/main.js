@@ -6,77 +6,121 @@ import * as sfx from './sound.js';
 
 const $ = (id) => document.getElementById(id);
 const E = {
-  file: $('file'), drop: $('drop'), status: $('status'), tz: $('tz'), price: $('price'), slow: $('slow'), sound: $('sound'),
-  again: $('again'), copy: $('copy'), sample: $('sample'), tag: $('tag'), receipt: $('receipt'), rhead: $('rhead'), secs: $('secs'), rfoot: $('rfoot'),
+  file: $('file'), drop: $('drop'), status: $('status'), price: $('price'), price2: $('price2'), slow: $('slow'), sound: $('sound'),
+  sZip: $('s-zip'), sPrice: $('s-price'), sDone: $('s-done'), readLine: $('read-line'), priceQ: $('price-q'), doneH: $('done-h'), doneStatus: $('done-status'),
+  again: $('again'), copy: $('copy'), restart: $('restart'), settings: $('settings'), tag: $('tag'),
+  ticket: $('ticket'), printer: $('printer'), feed: $('feed'), rhead: $('rhead'), secs: $('secs'), rfoot: $('rfoot'),
   view: $('view'), slip: $('slip'), slipH: $('slip-h'), slipSum: $('slip-sum'), slipDet: $('slip-det'), backbar: $('backbar'), back: $('back'),
 };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const soundOn = () => E.sound.checked;
+// The time zone comes from the device; nobody has to pick it.
+const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
-let data = null, isSample = true, rc = null, openId = null;
+let data = null, pending = null, isSample = false, rc = null, openId = null, price = '';
 const torn = new Set();
 
-// ---- time zones, defaulting to this device's
-const here = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
-const zones = Intl.supportedValuesOf ? Intl.supportedValuesOf('timeZone') : [here, 'UTC'];
-if (!zones.includes(here)) zones.unshift(here);
-E.tz.innerHTML = zones.map((z) => `<option${z === here ? ' selected' : ''}>${esc(z)}</option>`).join('');
-
 const extrasOf = (d) => ({ searches: d.searches, library: d.library, banned: d.banned, playlists: d.playlists, inferences: d.inferences, marquee: d.marquee });
-const setStatus = (text, err = false) => { E.status.textContent = text; E.status.classList.toggle('err', err); };
+const setStatus = (el, text, err = false) => { el.textContent = text; el.classList.toggle('err', err); };
+const service = (d) => (d?.source === 'apple' ? 'Apple Music' : 'Spotify');
+
+// ---- the three opening screens: zip, price, then the printed receipt
+function screen(name) {
+  for (const [k, el] of [['zip', E.sZip], ['price', E.sPrice], ['done', E.sDone]]) el.hidden = k !== name;
+  if (name === 'price') E.price.focus({ preventScroll: true });
+}
 
 // ---- drawing the receipt
 const TILT = [-1.8, 1.4, -1.1, 2, -1.5, 1.2];
 function render({ print = false, sound = false } = {}) {
-  const stats = computeStats(data.streams, extrasOf(data), { tz: E.tz.value, price: E.price.value });
-  if (!stats) { setStatus("Couldn't find any songs in those files. Check the zip has StreamingHistory files in it.", true); return; }
-  rc = buildReceipt(stats, { sample: isSample });
+  const stats = computeStats(data.streams, extrasOf(data), { tz: TZ, price });
+  if (!stats) { screen('zip'); setStatus(E.status, "Couldn't find any plays in those files.", true); return; }
+  rc = buildReceipt(stats, { sample: isSample, source: data.source || 'spotify' });
   for (const id of [...torn]) if (!rc.sections.some((s) => s.id === id)) torn.delete(id);
   E.rhead.innerHTML = linesHtml(rc.head);
   E.secs.innerHTML = rc.sections.map((s, i) => `
-    <section class="seg r-sec${torn.has(s.id) ? ' torn' : ''}" id="sec-${s.id}" data-id="${s.id}" style="--i:${i + 1};--rot:${TILT[i % TILT.length]}deg;--dx:calc(${i % 2 ? -1 : 1} * clamp(6px, 2.4vw, 22px))">
+    <section class="seg r-sec${torn.has(s.id) ? ' torn' : ''}" id="sec-${s.id}" data-id="${s.id}" style="--rot:${TILT[i % TILT.length]}deg;--dx:calc(${i % 2 ? -1 : 1} * clamp(6px, 2.4vw, 22px))">
       <h3 class="r-h"><button class="r-open" type="button" aria-haspopup="dialog" aria-controls="view">${esc(s.title)}<span class="more">More</span></button></h3>
       ${linesHtml(s.lines)}
     </section>`).join('');
   E.rfoot.innerHTML = linesHtml(rc.foot);
-  E.rfoot.style.setProperty('--i', rc.sections.length + 1);
+  E.feed.classList.remove('idle'); E.printer.classList.remove('idle');
   E.tag.hidden = !isSample;
-  E.sample.hidden = isSample;
   edges();
   if (openId) fillSlip(openId);
   if (print) printOut(sound);
 }
 
+function clearReceipt() {
+  stopPrint(); torn.clear(); rc = null;
+  E.rhead.innerHTML = E.secs.innerHTML = E.rfoot.innerHTML = '';
+  E.feed.classList.add('idle'); E.printer.classList.add('idle'); E.tag.hidden = true;
+}
+
 // A torn piece gets jagged edges, and so do the pieces either side of the gap it left.
 function edges() {
-  const segs = [...E.receipt.querySelectorAll('.seg')];
+  const segs = [...E.feed.querySelectorAll('.seg')];
   segs.forEach((el, i) => {
     const t = el.classList.contains('torn');
     const before = segs[i - 1]?.classList.contains('torn'), after = segs[i + 1]?.classList.contains('torn');
-    el.classList.toggle('zt', i === 0 || t || before);
+    el.classList.toggle('zt', t || before); // the top of the strip is still in the printer
     el.classList.toggle('zb', i === segs.length - 1 || t || after);
   });
 }
 
-let printTimer = 0;
+// The printer: the paper feeds out of the slot one line-height at a time, the light blinks,
+// and the page follows the paper down while the printer is on screen.
+let raf = 0;
+function stopPrint() {
+  cancelAnimationFrame(raf);
+  E.printer.classList.remove('on'); E.feed.classList.remove('printing'); E.feed.style.height = '';
+}
 function printOut(sound) {
-  clearTimeout(printTimer);
+  stopPrint();
   if (reduced()) return;
-  const gap = E.slow.checked ? 520 : 110;
-  const n = rc.sections.length + 2;
-  E.receipt.style.setProperty('--gap', gap + 'ms');
-  E.receipt.classList.remove('printing');
-  void E.receipt.offsetWidth;
-  E.receipt.classList.add('printing');
-  const total = n * gap + 550;
-  if (sound && soundOn()) sfx.printRun(total, Array.from({ length: n }, (_, i) => i * gap + 40));
-  printTimer = setTimeout(() => E.receipt.classList.remove('printing'), total + 50);
+  const full = E.feed.scrollHeight;
+  const pxPerSec = E.slow.checked ? 110 : 340;
+  const step = 18;
+  const total = (full / pxPerSec) * 1000;
+  if (sound && soundOn()) {
+    const ticks = []; for (let t = 0; t < total; t += (step * 3 / pxPerSec) * 1000) ticks.push(t);
+    sfx.printRun(total + 120, ticks);
+  }
+  E.feed.classList.add('printing'); E.feed.style.height = '0px';
+  E.printer.classList.add('on');
+  const r = E.printer.getBoundingClientRect();
+  const follow = r.top < innerHeight && r.bottom > 0;
+  let shown = 0, carry = 0, last = performance.now();
+  const tick = (now) => {
+    carry += ((now - last) / 1000) * pxPerSec; last = now;
+    while (carry >= step) { shown += step; carry -= step; }
+    shown = Math.min(shown, full);
+    E.feed.style.height = shown + 'px';
+    if (follow && !openId) {
+      const bottom = E.feed.getBoundingClientRect().bottom;
+      if (bottom > innerHeight - 24) scrollBy(0, bottom - innerHeight + 24);
+    }
+    if (shown < full) raf = requestAnimationFrame(tick); else stopPrint();
+  };
+  raf = requestAnimationFrame(tick);
+}
+
+function printNow() {
+  screen('done');
+  E.doneH.textContent = isSample ? 'A sample receipt' : 'Your receipt';
+  setStatus(E.doneStatus, isSample
+    ? 'From a made-up listener. Tap any section to tear it off.'
+    : `From your ${service(data)} data, in your time zone (${TZ.replace(/_/g, ' ')}). Tap any section to tear it off.`);
+  E.price2.value = price;
+  torn.clear();
+  E.printer.scrollIntoView({ behavior: 'auto', block: 'start' });
+  render({ print: true, sound: true });
 }
 
 // ---- tearing a section off and opening its slip
 function fillSlip(id) {
-  const s = rc.sections.find((x) => x.id === id);
+  const s = rc?.sections.find((x) => x.id === id);
   if (!s) return close(true);
   E.slipH.textContent = s.title;
   E.slipSum.innerHTML = linesHtml(s.lines);
@@ -86,6 +130,7 @@ function fillSlip(id) {
 function open(id) {
   const el = $('sec-' + id);
   if (!el || openId) return;
+  if (E.feed.classList.contains('printing')) stopPrint();
   if (torn.has(id) || reduced()) {
     torn.add(id); el.classList.add('torn'); edges();
     if (soundOn()) sfx.swish();
@@ -116,18 +161,16 @@ function show(id, el) {
 function close(instant = false) {
   if (!openId) return;
   const el = $('sec-' + openId);
-  const id = openId; openId = null;
+  openId = null;
   E.view.classList.remove('on');
   if (soundOn() && !instant) sfx.swish();
   const done = () => {
     E.view.hidden = true; E.backbar.hidden = true;
     document.documentElement.classList.remove('locked');
-    E.slip.style.transform = '';
     el?.querySelector('.r-open')?.focus({ preventScroll: true });
   };
   if (instant || reduced() || !el) return done();
   fly(el, E.slip, true).then(done);
-  void id;
 }
 
 // Move the slip between the torn piece's spot on the receipt and its open spot.
@@ -149,64 +192,81 @@ E.back.addEventListener('click', () => close());
 E.view.addEventListener('click', (e) => { if (e.target === E.view) close(); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && openId) close(); });
 
-// ---- data in
-function useSample({ print = true, sound = false } = {}) {
-  const out = emptyData();
-  for (const [name, text] of Object.entries(sampleFiles())) addFile(out, name, text);
-  data = out; isSample = true; torn.clear();
-  setStatus('Below is a receipt from a made-up listener. Tap any section to tear it off.');
-  render({ print, sound });
-}
-
+// ---- step 1: the zip
 async function useFiles(files) {
   if (!files?.length) return;
   try {
-    setStatus('Reading…');
-    const out = await loadFiles([...files], setStatus);
+    setStatus(E.status, 'Reading…');
+    const out = await loadFiles([...files], (t) => setStatus(E.status, t));
     if (!out.streams.length) {
-      setStatus(out.read.length
-        ? `Read ${out.read.length} files but found no listening history. Your zip needs a StreamingHistory file.`
-        : "That doesn't look like a Spotify data download. Drop the my_spotify_data.zip file.", true);
+      setStatus(E.status, out.read.length
+        ? `Read ${out.read.length} files but found no listening history. Spotify zips need a StreamingHistory file; Apple's need Apple Music Play Activity.csv.`
+        : "That doesn't look like a Spotify or Apple Music data download. Drop the whole zip from the email.", true);
       return;
     }
-    data = out; isSample = false; torn.clear();
-    setStatus(`Printed from your data: ${out.read.length} files read, ${out.skipped} skipped unread. Tap any section to tear it off.`);
-    render({ print: true, sound: true });
-    E.receipt.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+    pending = out;
+    setStatus(E.status, '');
+    E.priceQ.textContent = `What do you pay for ${out.source === 'apple' ? 'Apple Music' : 'Spotify Premium'} a month?`;
+    E.readLine.textContent = `Read ${out.read.length} file${out.read.length === 1 ? '' : 's'} from your ${service(out)} data, ${out.streams.length.toLocaleString('en-US')} plays. Everything else was skipped unread.`;
+    screen('price');
   } catch (e) {
-    setStatus("Couldn't read that: " + (e?.message || e), true);
+    setStatus(E.status, "Couldn't read that: " + (e?.message || e), true);
   }
 }
 
-const pick = () => { sfx.prime(); E.file.click(); };
-$('pick').addEventListener('click', pick);
-$('pick2').addEventListener('click', pick);
-E.drop.addEventListener('pointerdown', () => sfx.prime());
 E.file.addEventListener('change', () => { useFiles(E.file.files); E.file.value = ''; });
+E.drop.addEventListener('pointerdown', () => sfx.prime());
 for (const ev of ['dragenter', 'dragover']) addEventListener(ev, (e) => { e.preventDefault(); E.drop.classList.add('over'); });
 for (const ev of ['dragleave', 'drop']) addEventListener(ev, (e) => { e.preventDefault(); if (ev === 'drop' || !e.relatedTarget) E.drop.classList.remove('over'); });
-addEventListener('drop', (e) => { sfx.prime(); useFiles(e.dataTransfer?.files); });
+addEventListener('drop', (e) => { sfx.prime(); screen('zip'); useFiles(e.dataTransfer?.files); });
 
-E.again.addEventListener('click', () => { torn.clear(); render({ print: true, sound: true }); });
-E.sample.addEventListener('click', () => useSample({ print: true, sound: true }));
-E.tz.addEventListener('change', () => render());
-E.price.addEventListener('input', () => render());
-E.sound.addEventListener('change', () => { if (!soundOn()) sfx.stop(); });
-E.copy.addEventListener('click', async () => {
-  try { await navigator.clipboard.writeText(toText(rc)); setStatus('Receipt copied as text.'); }
-  catch { setStatus("Couldn't copy here. Select the receipt and copy it instead.", true); }
+// ---- step 2: the price, or skip
+const cleanPrice = (v) => { const n = Number(v); return n > 0 ? String(Math.round(n * 100) / 100) : ''; };
+E.sPrice.addEventListener('submit', (e) => {
+  e.preventDefault();
+  price = cleanPrice(E.price.value);
+  data = pending; isSample = false; printNow();
 });
+$('skip').addEventListener('click', () => { price = ''; data = pending; isSample = false; printNow(); });
+
+// ---- a sample, for anyone without their data yet
+$('try').addEventListener('click', () => {
+  sfx.prime();
+  const out = emptyData();
+  for (const [name, text] of Object.entries(sampleFiles())) addFile(out, name, text);
+  data = out; isSample = true; price = '11.99';
+  printNow();
+});
+
+// ---- step 3: the printed receipt
+E.again.addEventListener('click', () => { torn.clear(); render({ print: true, sound: true }); });
+E.restart.addEventListener('click', () => {
+  clearReceipt(); data = pending = null; isSample = false; price = ''; E.price.value = '';
+  screen('zip'); E.ticket.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+});
+E.copy.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(toText(rc)); setStatus(E.doneStatus, 'Receipt copied as text.'); }
+  catch { setStatus(E.doneStatus, "Couldn't copy here. Select the receipt and copy it instead.", true); }
+});
+document.querySelector('.settings-toggle').addEventListener('toggle', (e) => { E.settings.hidden = !e.target.open; });
+E.price2.addEventListener('input', () => { price = cleanPrice(E.price2.value); if (data) render(); });
+E.sound.addEventListener('change', () => { if (!soundOn()) sfx.stop(); });
 
 // ---- how it works: sideways row with arrows and a progress bar
 const row = $('row'), fill = $('barfill');
-const step = () => (row.querySelector('.step')?.offsetWidth || 280) + 32;
-$('prev').addEventListener('click', () => row.scrollBy({ left: -step(), behavior: 'smooth' }));
-$('next').addEventListener('click', () => row.scrollBy({ left: step(), behavior: 'smooth' }));
-const progress = () => { const max = row.scrollWidth - row.clientWidth; fill.style.width = (max > 0 ? 18 + (row.scrollLeft / max) * 82 : 100) + '%'; };
+const step = () => (row.querySelector('.step')?.offsetWidth || 280) + 24;
+$('prev')?.addEventListener('click', () => row.scrollBy({ left: -step(), behavior: 'smooth' }));
+$('next')?.addEventListener('click', () => row.scrollBy({ left: step(), behavior: 'smooth' }));
+const progress = () => { if (!fill) return; const max = row.scrollWidth - row.clientWidth; fill.style.width = (max > 0 ? 18 + (row.scrollLeft / max) * 82 : 100) + '%'; };
 row.addEventListener('scroll', progress, { passive: true });
 addEventListener('resize', progress);
 row.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') row.scrollBy({ left: step(), behavior: 'smooth' }); if (e.key === 'ArrowLeft') row.scrollBy({ left: -step(), behavior: 'smooth' }); });
 progress();
+
+// ---- header: one tone darker once the page scrolls
+const top = document.querySelector('.top');
+const onScroll = () => top?.classList.toggle('scrolled', scrollY > 8);
+addEventListener('scroll', onScroll, { passive: true }); onScroll();
 
 // ---- sections rise into place once, as they arrive
 const risers = document.querySelectorAll('.how-head, #row, .card, .faq > div, .faq .pics, .back .halves');
@@ -215,4 +275,12 @@ if ('IntersectionObserver' in window && !reduced()) {
   risers.forEach((el) => { el.classList.add('rise'); io.observe(el); });
 }
 
-useSample({ print: true, sound: false });
+// Buttons elsewhere on the page bring you back to step 1 and open the file picker.
+for (const id of ['pick', 'pick2']) $(id)?.addEventListener('click', () => {
+  sfx.prime(); screen('zip');
+  E.ticket.scrollIntoView({ behavior: reduced() ? 'auto' : 'smooth', block: 'start' });
+  E.file.click();
+});
+
+clearReceipt();
+screen('zip');

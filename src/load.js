@@ -11,10 +11,14 @@ const FILES = [
   { kind: 'playlist', re: /(^|\/)Playlist\d*\.json$/i },
   { kind: 'labels',   re: /(^|\/)Inferences\.json$/i },
   { kind: 'marquee',  re: /(^|\/)Marquee\.json$/i },
+  // Apple Music (privacy.apple.com → Apple Media Services information)
+  { kind: 'apple',    re: /(^|\/)Apple Music Play Activity\.csv$/i },
 ];
 
 export const kindOf = (name) => FILES.find((f) => f.re.test(name))?.kind || null;
 
+// Some files in the downloads start with a byte-order mark, which parsers reject.
+const noBom = (t) => t.replace(/^\uFEFF/, '');
 // Some files in the download start with a byte-order mark, which JSON.parse rejects.
 export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 
@@ -69,15 +73,17 @@ const READ = {
 };
 
 export function emptyData() {
-  return { streams: [], searches: [], library: [], banned: [], playlists: [], inferences: [], marquee: [], read: [], skipped: 0, extended: false };
+  return { streams: [], searches: [], library: [], banned: [], playlists: [], inferences: [], marquee: [], read: [], skipped: 0, extended: false, source: null };
 }
 
 // Adds one file's text to `out`. Returns false if the file isn't one we read.
 export function addFile(out, name, text) {
   const kind = kindOf(name);
   if (!kind) { out.skipped++; return false; }
-  READ[kind](parseJson(text), out);
+  if (kind === 'apple') readApple(noBom(text), out);
+  else READ[kind](parseJson(text), out);
   if (kind === 'extended') out.extended = true;
+  out.source = kind === 'apple' ? 'apple' : out.source === 'apple' ? 'apple' : (kind === 'basic' || kind === 'extended' ? 'spotify' : out.source);
   out.read.push(name.split('/').pop());
   return true;
 }
@@ -96,11 +102,9 @@ export async function loadFiles(files, onProgress = () => {}) {
   const queue = [];
   for (const f of files) {
     if (/\.zip$/i.test(f.name)) {
-      const JSZip = await loadJSZip();
       onProgress(`Opening ${f.name}`);
-      const zip = await JSZip.loadAsync(f);
-      zip.forEach((path, entry) => { if (!entry.dir && kindOf(path)) queue.push({ name: path, text: () => entry.async('string') }); else if (!entry.dir) out.skipped++; });
-    } else if (kindOf(f.name)) {
+      await openZip(await f.arrayBuffer(), queue, out, 0);
+    } else if (kindOf(f.name) || /Play Activity.*\.csv$/i.test(f.name)) {
       queue.push({ name: f.name, text: () => f.text() });
     } else out.skipped++;
   }
@@ -115,6 +119,20 @@ export async function loadFiles(files, onProgress = () => {}) {
   return finish(out, out._basicCount || 0);
 }
 
+// Apple puts a zip inside the zip (Apple_Media_Services.zip), so look one or two levels in.
+async function openZip(bytes, queue, out, depth) {
+  const JSZip = await loadJSZip();
+  const zip = await JSZip.loadAsync(bytes);
+  const inner = [];
+  zip.forEach((path, entry) => {
+    if (entry.dir) return;
+    if (kindOf(path)) queue.push({ name: path, text: () => entry.async('string') });
+    else if (/\.zip$/i.test(path) && depth < 2) inner.push(entry);
+    else out.skipped++;
+  });
+  for (const e of inner) await openZip(await e.async('arraybuffer'), queue, out, depth + 1);
+}
+
 // JSZip loads only when someone drops a zip.
 let jszip;
 function loadJSZip() {
@@ -126,4 +144,77 @@ function loadJSZip() {
     s.onerror = () => fail(new Error('Could not load the zip reader. Unzip the file and drop the .json files instead.'));
     document.head.append(s);
   }));
+}
+
+// ---------------------------------------------------------------- Apple Music
+
+// Calls onRow(cells) for each CSV row. Handles quotes, commas and newlines inside quotes.
+export function eachCsvRow(text, onRow) {
+  let row = [], cell = '', q = false, i = 0;
+  const n = text.length;
+  while (i < n) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i += 2; continue; } q = false; i++; continue; }
+      cell += c; i++; continue;
+    }
+    if (c === '"') { q = true; i++; continue; }
+    if (c === ',') { row.push(cell); cell = ''; i++; continue; }
+    if (c === '\n' || c === '\r') {
+      row.push(cell); cell = '';
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      i++;
+      if (row.length > 1 || row[0] !== '') onRow(row);
+      row = [];
+      continue;
+    }
+    cell += c; i++;
+  }
+  if (cell !== '' || row.length) { row.push(cell); onRow(row); }
+}
+
+// The only columns read. Everything else in the file (IP address, device, country,
+// account numbers) is passed over by the parser and never copied anywhere.
+const APPLE_COLS = ['Event Type', 'Song Name', 'Content Name', 'Artist Name', 'Container Artist Name',
+  'Play Duration Milliseconds', 'Event Start Timestamp', 'Event End Timestamp', 'End Reason Type', 'Media Type'];
+const PLACEHOLDER = /^(various artists|unknown artist)?$/i;
+const SKIP_REASONS = new Set(['TRACK_SKIPPED_FORWARDS', 'TRACK_SKIPPED_BACKWARDS']);
+
+function readApple(text, out) {
+  let col = null;
+  const events = [];
+  eachCsvRow(text, (cells) => {
+    if (!col) {
+      col = {};
+      cells.forEach((h, i) => { const k = h.trim(); if (APPLE_COLS.includes(k)) col[k] = i; });
+      return;
+    }
+    const get = (k) => (col[k] === undefined ? '' : (cells[col[k]] || '').trim());
+    const type = get('Event Type');
+    if (type && type !== 'PLAY_END') return;                   // lyric views and the like
+    if (/^video$/i.test(get('Media Type'))) return;              // music videos aren't listening
+    const track = get('Song Name') || get('Content Name');
+    if (!track) return;
+    const ms = Number(get('Play Duration Milliseconds')) || 0;
+    if (ms <= 0) return;
+    const start = Date.parse(get('Event Start Timestamp'));
+    const endTs = Date.parse(get('Event End Timestamp'));
+    const ts = Number.isFinite(endTs) ? endTs : Number.isFinite(start) ? start + ms : NaN;
+    if (!Number.isFinite(ts)) return;
+    // Newer exports often leave Artist Name empty and give the album's artist instead.
+    const a = get('Artist Name'), ca = get('Container Artist Name');
+    const artist = !PLACEHOLDER.test(a) ? a : !PLACEHOLDER.test(ca) ? ca : 'Unknown artist';
+    events.push({ ts, start: Number.isFinite(start) ? start : ts - ms, ms, track, artist, skipped: SKIP_REASONS.has(get('End Reason Type')) });
+  });
+  // Apple logs one listen as several events when you pause or seek. Join events of the
+  // same song less than 30 seconds apart, so a paused song isn't counted as skips.
+  events.sort((x, y) => x.ts - y.ts);
+  let prev = null;
+  for (const e of events) {
+    if (prev && prev.track === e.track && prev.artist === e.artist && e.start - prev.ts < 30_000) {
+      prev.ms += e.ms; prev.ts = e.ts; prev.skipped = e.skipped; continue;
+    }
+    prev = { ts: e.ts, ms: e.ms, track: e.track, artist: e.artist, skipped: e.skipped };
+    out.streams.push(prev);
+  }
 }

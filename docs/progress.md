@@ -106,3 +106,29 @@ There's a sound on/off switch. Slow print stretches the timing for filming.
 
 - Apple Music support. Apple's privacy export includes a Play Activity CSV with song, artist, timestamps and end reason (skips). It also has IP and device columns that must never be read.
 - Real data when the Spotify download arrives.
+
+## 2026-12-17: onboarding steps, Apple Music, dark music-app look
+
+- **Opening steps:** drop the zip, then say what you pay (or skip), then it prints. The time zone comes from the device (`Intl`), so there's nothing to pick. "See a sample receipt first" is there for people without data yet.
+- **The printer is back.** The receipt feeds out of the slot one line-height at a time, the light blinks, and the page follows the paper down.
+- **Apple Music support.** It reads `Apple Music Play Activity.csv` (the zip can sit inside Apple's zip). Columns read:
+  - Event Type: `PLAY_END` rows only.
+  - Song Name or Content Name.
+  - Artist Name, falling back to Container Artist Name.
+  - Play Duration Milliseconds.
+  - Event Start and End Timestamp.
+  - End Reason Type: `TRACK_SKIPPED_*` counts as a skip.
+  - Media Type: video rows are dropped.
+
+  Pause and seek events for the same song less than 30 s apart are joined. IP, device and account columns are never copied. A test covers this.
+- **Privacy wording:** nothing is uploaded *or saved*. The page uses no storage, cookies or analytics; the reload-restore script was removed so that statement stays true.
+- **Look, built in steps:**
+  - A dark base with a colour wash at the top.
+  - Figtree for the interface; the receipt stays in Courier Prime.
+  - Pill buttons with a soft pink accent. It's deliberately not Spotify's green, and there's no Spotify logo.
+  - A sticky header with chip links.
+  - A huge, tight hero headline.
+  - How it works as a shelf of cards with colourful covers.
+  - What it reads on a pink band.
+  - Questions as rounded dark rows, and a plain dark footer.
+- **Apple link:** it points to Apple's help article. privacy.apple.com is blank until you sign in.

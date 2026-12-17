@@ -98,3 +98,25 @@ test('receipt leaves out empty sections and zero values', async () => {
   // every section has detail to tear off to
   for (const sec of full.sections) assert.ok(sec.detail.length > 0, sec.id);
 });
+
+test('Apple Music Play Activity: reads plays, joins pauses, marks skips, never keeps IP', () => {
+  const csv = [
+    '\uFEFFApple Id Number,Client IP Address,Event Type,Song Name,Artist Name,Container Artist Name,Play Duration Milliseconds,Event Start Timestamp,Event End Timestamp,End Reason Type,Media Type,Device Identifier',
+    '123,10.0.0.1,PLAY_END,"Pink Noise",,"Lavender Ohm",100000,2026-03-01T10:00:00.000Z,2026-03-01T10:01:40.000Z,PLAYBACK_MANUALLY_PAUSED,AUDIO,abc',
+    '123,10.0.0.1,PLAY_END,"Pink Noise",,"Lavender Ohm",90000,2026-03-01T10:01:50.000Z,2026-03-01T10:03:20.000Z,NATURAL_END_OF_TRACK,AUDIO,abc',
+    '123,10.0.0.1,PLAY_END,"Fine, Whatever","Soft Launch",,4000,2026-03-01T10:03:30.000Z,2026-03-01T10:03:34.000Z,TRACK_SKIPPED_FORWARDS,AUDIO,abc',
+    '123,10.0.0.1,LYRIC_DISPLAY,"Pink Noise",,,0,2026-03-01T10:04:00.000Z,,,AUDIO,abc',
+    '123,10.0.0.1,PLAY_END,"Some Video","Someone",,200000,2026-03-01T11:00:00.000Z,2026-03-01T11:03:20.000Z,NATURAL_END_OF_TRACK,VIDEO,abc',
+  ].join('\r\n');
+  const out = emptyData();
+  assert.equal(kindOf('Apple_Media_Services/Apple Music Activity/Apple Music Play Activity.csv'), 'apple');
+  addFile(out, 'Apple Music Play Activity.csv', csv);
+  assert.equal(out.source, 'apple');
+  assert.equal(out.streams.length, 2, 'paused song joined, lyric view and video dropped');
+  assert.deepEqual(Object.keys(out.streams[0]).sort(), ['artist', 'ms', 'skipped', 'track', 'ts']);
+  assert.equal(out.streams[0].artist, 'Lavender Ohm');
+  assert.equal(out.streams[0].ms, 190000);
+  assert.equal(out.streams[1].track, 'Fine, Whatever');
+  assert.equal(out.streams[1].skipped, true);
+  assert.ok(!JSON.stringify(out).includes('10.0.0.1'));
+});
