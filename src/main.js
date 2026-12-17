@@ -71,10 +71,20 @@ function edges() {
 
 // The printer: the paper feeds out of the slot one line-height at a time, the light blinks,
 // and the page follows the paper down while the printer is on screen.
-let raf = 0;
+let raf = 0, following = false, autoY = -1;
+// Scrolling up while it prints lets go of the paper; printing carries on.
+const letGo = () => { if (E.feed.classList.contains('printing')) following = false; };
+addEventListener('wheel', (e) => { if (e.deltaY < 0) letGo(); }, { passive: true });
+let touchY = null;
+addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? null; }, { passive: true });
+addEventListener('touchmove', (e) => { const y = e.touches[0]?.clientY; if (touchY !== null && y - touchY > 6) letGo(); touchY = y; }, { passive: true });
+addEventListener('keydown', (e) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) letGo(); });
+// any upward scroll the printer didn't make (scrollbar drags, trackpads that skip wheel events)
+addEventListener('scroll', () => { if (following && autoY >= 0 && scrollY < autoY - 8) letGo(); }, { passive: true });
 function stopPrint() {
   cancelAnimationFrame(raf);
   E.printer.classList.remove('on'); E.feed.classList.remove('printing'); E.feed.style.height = '';
+  following = false; autoY = -1;
 }
 function printOut(sound) {
   stopPrint();
@@ -90,16 +100,19 @@ function printOut(sound) {
   E.feed.classList.add('printing'); E.feed.style.height = '0px';
   E.printer.classList.add('on');
   const r = E.printer.getBoundingClientRect();
-  const follow = r.top < innerHeight && r.bottom > 0;
+  following = r.top < innerHeight && r.bottom > 0;
   let shown = 0, carry = 0, last = performance.now();
   const tick = (now) => {
     carry += ((now - last) / 1000) * pxPerSec; last = now;
     while (carry >= step) { shown += step; carry -= step; }
     shown = Math.min(shown, full);
     E.feed.style.height = shown + 'px';
-    if (follow && !openId) {
-      const bottom = E.feed.getBoundingClientRect().bottom;
-      if (bottom > innerHeight - 24) scrollBy(0, bottom - innerHeight + 24);
+    const bottom = E.feed.getBoundingClientRect().bottom;
+    // scrolled back down to the paper's edge: pick it up again
+    if (!following && bottom > innerHeight - 90 && bottom < innerHeight + 40) following = true;
+    if (following && !openId && bottom > innerHeight - 24) {
+      autoY = scrollY + (bottom - innerHeight + 24);
+      scrollTo(0, autoY);
     }
     if (shown < full) raf = requestAnimationFrame(tick); else stopPrint();
   };
