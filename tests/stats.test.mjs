@@ -159,3 +159,17 @@ test('error reports never carry message text or data, on either end', async () =
   assert.deepEqual(c.layout.files[0].fields, ['ok']);
   assert.equal(clean({ kind: 'nope' }), null);
 });
+
+test('Discord alert: built from the cleaned report only, one alert per kind of error', async () => {
+  const { message, signature } = await import('../api/report.js');
+  const { clean } = await import('../api/_clean.js');
+  const base = { kind: 'load', error: 'SyntaxError', step: 'parse apple', version: 'abc1234567', browser: 'Safari mobile',
+    where: ['assets/app-abc1234567.js:1:7859'], layout: { files: [{ kind: 'apple', name: 'Apple Music Play Activity.csv', fields: ['Song Name', 'Artist Name'] }], otherFiles: 2 } };
+  const r = clean({ ...base, message: 'Pink Noise' });
+  const msg = message(r);
+  assert.ok(msg.includes('SyntaxError') && msg.includes('Apple Music Play Activity.csv') && !msg.includes('Pink Noise'));
+  assert.ok(msg.length < 2000);
+  // the same bug in the next deploy (new hash, same position) is the same alert; a different step is new
+  assert.equal(signature(r), signature(clean({ ...base, version: 'fff9999999', where: ['assets/app-fff9999999.js:1:7859'] })));
+  assert.notEqual(signature(r), signature(clean({ ...base, step: 'parse basic' })));
+});

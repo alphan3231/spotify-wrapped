@@ -2,8 +2,11 @@
 // under reports/<date>/<kind>-<random>.json. Browse them in the Vercel dashboard
 // (Storage → your Blob store) or with `npm run errors`.
 //
+// The first time a NEW kind of error shows up, it also posts to Discord (if the
+// DISCORD_WEBHOOK_URL env var is set). Repeats of the same error stay quiet.
+//
 // No IP address, user agent string or cookie is stored: only what clean() lets through.
-import { put } from '@vercel/blob';
+import { put, head } from '@vercel/blob';
 import { clean } from './_clean.js';
 
 const MAX_BYTES = 8_000;
@@ -28,5 +31,46 @@ export async function POST(request) {
   await put(`reports/${day}/${report.kind}.json`, JSON.stringify(report, null, 2), {
     access: 'private', addRandomSuffix: true, contentType: 'application/json',
   });
+
+  try { await alertIfNew(report); } catch { /* an alert failing must never lose the report */ }
   return new Response(null, { status: 204 });
+}
+
+// What makes two errors "the same": kind, type, step and the top code position (without the
+// version hash, so one bug stays one alert across deploys unless the code moved).
+export function signature(r) {
+  const top = (r.where[0] || '').replace(/^assets\/app-[0-9a-f]+\.js/, 'app.js');
+  return [r.kind, r.error, r.step || '', top].join('|');
+}
+
+async function alertIfNew(r) {
+  const hook = process.env.DISCORD_WEBHOOK_URL;
+  if (!hook) return;
+  const sig = signature(r);
+  const marker = `seen/${await sha(sig)}.json`;
+  try { await head(marker); return; } catch { /* not seen before */ }
+  await put(marker, JSON.stringify({ sig, first: r.at }), { access: 'private', contentType: 'application/json', addRandomSuffix: false });
+  await fetch(hook, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ content: message(r), allowed_mentions: { parse: [] } }),
+  });
+}
+
+// Built only from the cleaned report: fixed words, code positions, file and column names.
+export function message(r) {
+  const lines = [
+    `**New error on Wrapped, extended**`,
+    `\`${r.kind}\` · \`${r.error}\`${r.step ? ` · ${r.step}` : ''} · ${r.browser} · version \`${r.version}\``,
+  ];
+  if (r.where.length) lines.push(`at \`${r.where.slice(0, 3).join('` ← `')}\``);
+  for (const f of r.layout?.files || []) lines.push(`file \`${f.name}\` [${f.kind}]: ${f.fields.length ? f.fields.slice(0, 12).join(', ') : '(no fields)'}`);
+  if (r.layout?.otherFiles) lines.push(`+ ${r.layout.otherFiles} other files skipped`);
+  lines.push('Run `npm run errors` for details. Repeats of this error won\'t ping again.');
+  return lines.join('\n').slice(0, 1900);
+}
+
+async function sha(s) {
+  const d = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(s));
+  return [...new Uint8Array(d)].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
