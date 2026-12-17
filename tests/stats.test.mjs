@@ -1,0 +1,84 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readdirSync, readFileSync, existsSync } from 'node:fs';
+import { join } from 'node:path';
+import { computeStats, cleanLabels } from '../src/stats.js';
+import { addFile, emptyData, finish, kindOf } from '../src/load.js';
+import { sampleFiles } from '../src/sample.js';
+
+const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+function loadSample() {
+  const out = emptyData();
+  for (const [name, text] of Object.entries(sampleFiles())) addFile(out, name, text);
+  return out;
+}
+
+const extrasOf = (d) => ({ searches: d.searches, library: d.library, banned: d.banned, playlists: d.playlists, inferences: d.inferences, marquee: d.marquee });
+
+test('loader reads only allowlisted files and survives a BOM', () => {
+  const d = loadSample();
+  assert.equal(d.skipped, 1); // Userdata.json
+  assert.ok(!d.read.includes('Userdata.json'));
+  assert.ok(d.streams.length > 5000);
+  assert.ok(d.searches.length > 0 && d.inferences.length > 0);
+  for (const n of ['Identity.json', 'Payments.json', 'Userdata.json', 'Identifiers.json', 'StreamingHistory_podcast_0.json']) assert.equal(kindOf(n), null, n);
+  assert.equal(kindOf('MyData/StreamingHistory_music_3.json'), 'basic');
+  assert.equal(kindOf('Spotify Extended Streaming History/Streaming_History_Audio_2025-2026_4.json'), 'extended');
+});
+
+test('extended history: never copies IP or country, and replaces the basic history', () => {
+  const out = emptyData();
+  addFile(out, 'StreamingHistory_music_0.json', JSON.stringify([{ endTime: '2026-03-01 10:00', artistName: 'A', trackName: 'T', msPlayed: 200000 }]));
+  const basic = out.streams.length;
+  addFile(out, 'Streaming_History_Audio_2026.json', JSON.stringify([{
+    ts: '2026-03-01T10:00:00Z', ms_played: 200000, conn_country: 'XX', ip_addr: '0.0.0.0', ip_addr_decrypted: '0.0.0.0', username: 'u',
+    master_metadata_track_name: 'T', master_metadata_album_artist_name: 'A', master_metadata_album_album_name: 'Al', skipped: false,
+  }]));
+  finish(out, basic);
+  assert.equal(out.streams.length, 1);
+  const keys = Object.keys(out.streams[0]).sort();
+  assert.deepEqual(keys, ['album', 'artist', 'ms', 'skipped', 'track', 'ts']);
+});
+
+test('sample data produces every planted story', () => {
+  const d = loadSample();
+  const s = computeStats(d.streams, extrasOf(d), { tz, price: 11.99 });
+  assert.equal(s.obsession.track, 'Heart on a Breadboard');
+  assert.ok(s.obsession.plays >= 41);
+  assert.match(s.obsession.day, /-08-09$/);
+  assert.equal(s.session.lastTrack, 'Goodnight, Solder');
+  assert.ok(s.session.ms > 5 * 3_600_000);
+  assert.equal(s.ghosted.track, 'Ex Machina Summer');
+  assert.ok(s.ghosted.daysSince > 150);
+  assert.equal(s.skipped[0].track, 'Fine, Whatever');
+  assert.equal(s.comfort.track, 'Pink Noise');
+  assert.equal(s.afterWrapped.top.track, 'Snow on the Soldering Iron');
+  assert.equal(s.searches.top[0].query, 'rain sounds for studying');
+  assert.equal(s.searches.top[0].times, 6);
+  assert.equal(s.savedNeverPlayed.never, 4);
+  assert.equal(s.abandoned.name, 'gym era (lol)');
+  assert.equal(s.banned.count, 1);
+  assert.ok(s.segment);
+  assert.ok(s.clock.nightShare > 0.25);
+  assert.ok(s.cost.perHour > 0);
+});
+
+test('ad labels are cleaned up', () => {
+  const out = cleanLabels(['3P_Neustar_Eggo Buyers_30Jan2023_US', '1P_Custom_Wrapped_Eligible', 'd7fa11e7-9867-4e0b-af47-8fe83d76295c', '3P_College Students_US_DEPRECATED', '3P_Custom_Ross Competitor Shoppers_06July2021_US']);
+  assert.deepEqual(out.sort(), ['Eggo Buyers', 'Ross Competitor Shoppers']);
+});
+
+test('empty input gives null, not a crash', () => {
+  assert.equal(computeStats([], {}), null);
+});
+
+// Optional: point DEMO_DIR at an unzipped example download to smoke-test real file shapes.
+const demo = process.env.DEMO_DIR;
+test('real-shaped download (DEMO_DIR)', { skip: !demo || !existsSync(demo) }, () => {
+  const out = emptyData();
+  for (const f of readdirSync(demo)) if (f.endsWith('.json')) addFile(out, f, readFileSync(join(demo, f), 'utf8'));
+  const s = computeStats(out.streams, extrasOf(out), { tz: 'UTC', price: 11.99 });
+  assert.ok(s && s.totals.plays > 0);
+  console.log(JSON.stringify({ read: out.read, skipped: out.skipped, totals: s.totals, session: s.session && { min: Math.round(s.session.ms / 60000), tracks: s.session.tracks }, labels: s.labels, searches: s.searches && { total: s.searches.total, unmatched: s.searches.unmatched }, saved: s.savedNeverPlayed, abandoned: s.abandoned && { size: s.abandoned.size, unplayed: s.abandoned.unplayed } }, null, 1));
+});

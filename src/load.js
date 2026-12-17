@@ -1,0 +1,129 @@
+// Reads a Spotify data download (the .zip, or the .json files from it).
+// Only allowlisted files are opened, and from those only the fields listed
+// below are copied out. Everything else in the download is never read:
+// no identity, payment, user data, IP address or country fields.
+
+const FILES = [
+  { kind: 'basic',    re: /(^|\/)StreamingHistory(_music_)?\d+\.json$/i },
+  { kind: 'extended', re: /(^|\/)Streaming_History_Audio_[^/]*\.json$/i },
+  { kind: 'searches', re: /(^|\/)SearchQueries\.json$/i },
+  { kind: 'library',  re: /(^|\/)YourLibrary\.json$/i },
+  { kind: 'playlist', re: /(^|\/)Playlist\d*\.json$/i },
+  { kind: 'labels',   re: /(^|\/)Inferences\.json$/i },
+  { kind: 'marquee',  re: /(^|\/)Marquee\.json$/i },
+];
+
+export const kindOf = (name) => FILES.find((f) => f.re.test(name))?.kind || null;
+
+// Some files in the download start with a byte-order mark, which JSON.parse rejects.
+export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
+
+const str = (v) => (typeof v === 'string' ? v : '');
+
+// Each reader copies out only the fields it needs.
+const READ = {
+  // [{ endTime: "2026-03-01 21:09" (UTC), artistName, trackName, msPlayed }]
+  basic: (j, out) => {
+    for (const r of Array.isArray(j) ? j : []) {
+      out.streams.push({
+        ts: Date.parse(str(r.endTime).replace(' ', 'T') + ':00Z'),
+        ms: Number(r.msPlayed) || 0, track: str(r.trackName), artist: str(r.artistName),
+      });
+    }
+  },
+  // [{ ts: "2026-03-01T21:09:28Z", ms_played, master_metadata_*, skipped, ... }]
+  extended: (j, out) => {
+    for (const r of Array.isArray(j) ? j : []) {
+      out.streams.push({
+        ts: Date.parse(str(r.ts)), ms: Number(r.ms_played) || 0,
+        track: str(r.master_metadata_track_name), artist: str(r.master_metadata_album_artist_name),
+        album: str(r.master_metadata_album_album_name), skipped: r.skipped === true,
+      });
+    }
+  },
+  // [{ searchTime: "2026-11-10T15:35:35.129Z[UTC]", searchQuery }]
+  searches: (j, out) => {
+    for (const r of Array.isArray(j) ? j : []) {
+      if (!str(r.searchQuery)) continue;
+      out.searches.push({ query: r.searchQuery, ts: Date.parse(str(r.searchTime).replace(/\[.*\]$/, '')) });
+    }
+  },
+  // { tracks: [{ artist, album, track }], bannedTracks: [...], ... }
+  library: (j, out) => {
+    for (const t of j?.tracks || []) out.library.push({ track: str(t.track), artist: str(t.artist) });
+    for (const t of j?.bannedTracks || []) out.banned.push({ track: str(t.track), artist: str(t.artist) });
+  },
+  // { playlists: [{ name, lastModifiedDate, items: [{ track: { trackName, artistName } }] }] }
+  playlist: (j, out) => {
+    for (const p of j?.playlists || []) {
+      out.playlists.push({
+        name: str(p.name), lastModified: str(p.lastModifiedDate),
+        tracks: (p.items || []).filter((i) => i?.track).map((i) => ({ track: str(i.track.trackName), artist: str(i.track.artistName) })),
+      });
+    }
+  },
+  // { inferences: ["3P_Custom_Eggo Buyers_30Jan2023_US", ...] }
+  labels: (j, out) => { for (const s of j?.inferences || []) if (typeof s === 'string') out.inferences.push(s); },
+  // [{ artistName, segment }]
+  marquee: (j, out) => { for (const m of Array.isArray(j) ? j : []) out.marquee.push({ artist: str(m.artistName), segment: str(m.segment) }); },
+};
+
+export function emptyData() {
+  return { streams: [], searches: [], library: [], banned: [], playlists: [], inferences: [], marquee: [], read: [], skipped: 0, extended: false };
+}
+
+// Adds one file's text to `out`. Returns false if the file isn't one we read.
+export function addFile(out, name, text) {
+  const kind = kindOf(name);
+  if (!kind) { out.skipped++; return false; }
+  READ[kind](parseJson(text), out);
+  if (kind === 'extended') out.extended = true;
+  out.read.push(name.split('/').pop());
+  return true;
+}
+
+// If both the 1-year and extended histories were dropped, keep the extended one
+// (it has skip info) and drop the basic streams so plays aren't counted twice.
+export function finish(out, basicCount) {
+  if (out.extended && basicCount) out.streams = out.streams.slice(basicCount);
+  return out;
+}
+
+// Browser entry: a FileList / array of File objects (.zip and/or .json).
+export async function loadFiles(files, onProgress = () => {}) {
+  const out = emptyData();
+  const basic = [], rest = [];
+  const queue = [];
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) {
+      const JSZip = await loadJSZip();
+      onProgress(`Opening ${f.name}`);
+      const zip = await JSZip.loadAsync(f);
+      zip.forEach((path, entry) => { if (!entry.dir && kindOf(path)) queue.push({ name: path, text: () => entry.async('string') }); else if (!entry.dir) out.skipped++; });
+    } else if (kindOf(f.name)) {
+      queue.push({ name: f.name, text: () => f.text() });
+    } else out.skipped++;
+  }
+  // Basic history first so finish() can drop it if extended history is present.
+  for (const q of queue) (kindOf(q.name) === 'basic' ? basic : rest).push(q);
+  let i = 0;
+  for (const q of [...basic, ...rest]) {
+    onProgress(`Reading ${q.name.split('/').pop()} (${++i} of ${queue.length})`);
+    addFile(out, q.name, await q.text());
+    if (q === basic[basic.length - 1]) out._basicCount = out.streams.length;
+  }
+  return finish(out, out._basicCount || 0);
+}
+
+// JSZip loads only when someone drops a zip.
+let jszip;
+function loadJSZip() {
+  if (globalThis.JSZip) return Promise.resolve(globalThis.JSZip);
+  return (jszip ||= new Promise((ok, fail) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    s.onload = () => ok(globalThis.JSZip);
+    s.onerror = () => fail(new Error('Could not load the zip reader. Unzip the file and drop the .json files instead.'));
+    document.head.append(s);
+  }));
+}

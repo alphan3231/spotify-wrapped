@@ -1,0 +1,15 @@
+# Personal files: never commit these
+# Your Spotify data download (zip or unzipped folder)
+my_spotify_data/
+Spotify Account Data/
+Spotify Extended Streaming History/
+*.zip
+data/
+
+# Personal notes, video plans, scripts
+notes/
+docs/private/
+
+# System and tooling
+.DS_Store
+node_modules/
