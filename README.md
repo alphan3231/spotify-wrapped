@@ -2,7 +2,7 @@
 
 Turns a Spotify data download into an animated digital receipt of your year in music. It shows the stats Wrapped doesn't: listening by hour, your most-skipped songs, the song you ghosted, your longest session, saved songs you never played, and the listening Wrapped didn't count (after Nov 15).
 
-Works with Spotify and Apple Music downloads. Everything runs in your browser: your files are never uploaded, and nothing is saved.
+Works with Spotify and Apple Music downloads. Everything runs in your browser: your files are never uploaded, and nothing is saved. The deployed site counts anonymous page views with Vercel Web Analytics (no cookies); it never sees anything from your files.
 
 ## Run it
 

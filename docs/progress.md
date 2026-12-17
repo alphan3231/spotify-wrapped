@@ -132,3 +132,7 @@ There's a sound on/off switch. Slow print stretches the timing for filming.
   - What it reads on a pink band.
   - Questions as rounded dark rows, and a plain dark footer.
 - **Apple link:** it points to Apple's help article. privacy.apple.com is blank until you sign in.
+
+## 2026-12-17: analytics
+
+Added Vercel Web Analytics using the plain-HTML script tag (`/_vercel/insights/script.js`), since the page has no bundler. It loads only on the deployed site, not on localhost or the claude.ai preview. It counts anonymous page views with no cookies, and the data files never touch it. The FAQ's privacy answer now says this, instead of "no analytics". Once the Vercel project exists, turn on Web Analytics in its Analytics tab.
