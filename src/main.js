@@ -79,8 +79,15 @@ let touchY = null;
 addEventListener('touchstart', (e) => { touchY = e.touches[0]?.clientY ?? null; }, { passive: true });
 addEventListener('touchmove', (e) => { const y = e.touches[0]?.clientY; if (touchY !== null && y - touchY > 6) letGo(); touchY = y; }, { passive: true });
 addEventListener('keydown', (e) => { if (['ArrowUp', 'PageUp', 'Home'].includes(e.key) || (e.key === ' ' && e.shiftKey)) letGo(); });
-// any upward scroll the printer didn't make (scrollbar drags, trackpads that skip wheel events)
-addEventListener('scroll', () => { if (following && autoY >= 0 && scrollY < autoY - 8) letGo(); }, { passive: true });
+// Any upward scroll the printer didn't make lets go too (scrollbar drags, momentum).
+// Scrolling back DOWN until the paper's edge is on screen picks it up again.
+let lastY = scrollY;
+addEventListener('scroll', () => {
+  const y = scrollY, down = y > lastY; lastY = y;
+  if (!E.feed.classList.contains('printing')) return;
+  if (following && autoY >= 0 && y < autoY - 8) { following = false; return; }
+  if (!following && down && E.feed.getBoundingClientRect().bottom < innerHeight + 30) following = true;
+}, { passive: true });
 function stopPrint() {
   cancelAnimationFrame(raf);
   E.printer.classList.remove('on'); E.feed.classList.remove('printing'); E.feed.style.height = '';
@@ -108,8 +115,6 @@ function printOut(sound) {
     shown = Math.min(shown, full);
     E.feed.style.height = shown + 'px';
     const bottom = E.feed.getBoundingClientRect().bottom;
-    // scrolled back down to the paper's edge: pick it up again
-    if (!following && bottom > innerHeight - 90 && bottom < innerHeight + 40) following = true;
     if (following && !openId && bottom > innerHeight - 24) {
       autoY = scrollY + (bottom - innerHeight + 24);
       scrollTo(0, autoY);
