@@ -139,9 +139,9 @@ function loadJSZip() {
   if (globalThis.JSZip) return Promise.resolve(globalThis.JSZip);
   return (jszip ||= new Promise((ok, fail) => {
     const s = document.createElement('script');
-    s.src = 'https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js';
+    s.src = new URL('./vendor/jszip.min.js', import.meta.url).href; // bundled, so nothing is fetched from elsewhere
     s.onload = () => ok(globalThis.JSZip);
-    s.onerror = () => fail(new Error('Could not load the zip reader. Unzip the file and drop the .json files instead.'));
+    s.onerror = () => fail(new Error('Could not load the zip reader. Unzip the file and drop the files inside instead.'));
     document.head.append(s);
   }));
 }

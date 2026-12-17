@@ -76,8 +76,8 @@ export function buildReceipt(s, meta = {}) {
   });
 
   const A = s.afterWrapped;
-  if (A) section(S, 'after', "The part Wrapped didn't count", ({ row, note, item }) => {
-    note('Wrapped stopped counting on Nov 15. Since then:');
+  if (A) section(S, 'after', meta.source === 'apple' ? 'Since November 16' : "The part Wrapped didn't count", ({ row, note, item }) => {
+    note(meta.source === 'apple' ? 'The weeks year-end recaps usually miss:' : 'Wrapped stopped counting on Nov 15. Since then:');
     row('Minutes since Nov 16', n(A.minutes));
     if (A.top) { note(`On repeat, ${A.top.plays} times:`); item(song(A.top)); }
   }, ({ row, sub }) => {
