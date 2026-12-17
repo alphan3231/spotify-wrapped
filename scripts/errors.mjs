@@ -21,13 +21,20 @@ async function original(frame) {
   return p?.source ? `${p.source.replace(/^(\.\.\/)+/, '')}:${p.line}` : frame;
 }
 
-// Load BLOB_READ_WRITE_TOKEN from .env.local (gitignored) if it isn't already set.
+// Load the Blob credentials from .env.local (gitignored) if they aren't already set:
+// BLOB_READ_WRITE_TOKEN, or BLOB_STORE_ID with VERCEL_OIDC_TOKEN (that one expires; re-run `npx vercel env pull .env.local`).
 try {
   for (const line of (await readFile('.env.local', 'utf8')).split('\n')) {
-    const m = line.match(/^(BLOB_READ_WRITE_TOKEN|BLOB_STORE_ID)=["']?(.*?)["']?$/);
+    const m = line.match(/^(BLOB_READ_WRITE_TOKEN|BLOB_STORE_ID|VERCEL_OIDC_TOKEN)=["']?(.*?)["']?$/);
     if (m && !process.env[m[1]]) process.env[m[1]] = m[2];
   }
 } catch { /* no .env.local: rely on the environment */ }
+
+if (!process.env.BLOB_READ_WRITE_TOKEN && !process.env.BLOB_STORE_ID) {
+  console.log('No Blob credentials in .env.local. Connect a Blob store to this project in Vercel (tick Development),');
+  console.log('then run: npx vercel env pull .env.local');
+  process.exit(1);
+}
 
 const day = process.argv[2] || '';
 const reports = [];
