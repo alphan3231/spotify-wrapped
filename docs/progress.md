@@ -52,3 +52,57 @@ Implementation notes, newest at the bottom.
 - Maybe use `Wrapped20XX.json` for a "Wrapped said / actually" line.
 - A soundtrack for each build, matching plays to project dates.
 - Add a "make yours" link on the receipt once the page is shareable.
+
+## 2026-12-17: redesign, tear-off sections, sound, mobile
+
+**Redesign.** The neon pink look was replaced with one worked out using the taste and impeccable design skills. Direction: "the page is the object": the page itself is the receipt. Type is Literata only. Colors are cobalt ink on paper over a muted blush ground; the skill dealt sand for the ground, and it was swapped for a desaturated version of the brand pink. The hero is the receipt as a tall card, cropped by the bottom of the screen so it reads as continuing. Below it:
+
+- How it works: a sideways row of six steps, each with a drawing.
+- What it reads: a tilted printed card listing the files and what is never opened.
+- Questions: an accordion beside a tall drawing.
+- Footer: the back of the receipt, with a scalloped edge.
+
+Pictures are drawn in SVG in the two inks. The open image archives couldn't be reached from the build machine, and published pages can't load outside images.
+
+**Tear-off sections.** The receipt is now a stack of paper segments: a header, one per section, and a footer. Tapping a section tugs it, plays a rip, tears it free with jagged edges (and jagged edges on its neighbours), then flies it into a full slip with more detail. On a phone the slip fills the screen and has a Back bar at the bottom, in thumb reach. Back flies the slip home, and the piece stays torn off, set apart and slightly rotated. Escape and tapping outside the slip also close it.
+
+Each section's detail is computed in `stats.js`, for example:
+
+- Top 10 artists with their share of your time.
+- Weekday bars and your five biggest hours.
+- The songs that opened and closed your longest session.
+- Monthly plays for your comfort and ghosted songs.
+- Runner-up obsession days.
+- Every search you never played.
+- The unplayed songs in an abandoned playlist.
+- Cost per play.
+
+**Hide empty things.** Rows whose value means "nothing" (0, 0x, 0%, $0.00, "0 of N") are dropped. A section with no summary lines doesn't print. A test covers both.
+
+**Sound** (`src/sound.js`), all synthesized:
+
+- Printing: a 165 Hz square wave chopped at 38 Hz for the stepper motor, band-passed paper hiss, and a click per segment.
+- Tearing: a band-passed noise sweep from 900 Hz to 3.8 kHz, chopped into crackles.
+- Closing: a soft swish.
+
+There's a sound on/off switch. Slow print stretches the timing for filming.
+
+**Mobile.** Built phone-first:
+
+- 16 px margins on a phone.
+- All tap targets at least 44 px.
+- `viewport-fit=cover` with safe-area padding for the Back bar.
+- The facts line stacks on narrow screens.
+- No sideways overflow at 390 px; checked in a phone-sized browser with touch.
+
+**Checks:** the taste skill's lint reports 0 FAIL. The torn-edge masks are marked as intentional, since they're shapes, not visible gradients. Its inspector still flags:
+
+- No photographs or video: the archives were unreachable, as above.
+- The how-it-works row runs off the screen edge: intentional, so it reads as swipeable.
+- The receipt hero leaves blush on both sides on a wide screen: intentional; it's the object on its ground.
+- The paper reads as cream to the meter: it's receipt paper, already pulled toward neutral.
+
+**Next:**
+
+- Apple Music support. Apple's privacy export includes a Play Activity CSV with song, artist, timestamps and end reason (skips). It also has IP and device columns that must never be read.
+- Real data when the Spotify download arrives.

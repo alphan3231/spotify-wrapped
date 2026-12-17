@@ -13,3 +13,7 @@ docs/private/
 # System and tooling
 .DS_Store
 node_modules/
+
+# Design-skill working files
+.taste-skill/
+.impeccable/

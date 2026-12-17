@@ -82,3 +82,19 @@ test('real-shaped download (DEMO_DIR)', { skip: !demo || !existsSync(demo) }, ()
   assert.ok(s && s.totals.plays > 0);
   console.log(JSON.stringify({ read: out.read, skipped: out.skipped, totals: s.totals, session: s.session && { min: Math.round(s.session.ms / 60000), tracks: s.session.tracks }, labels: s.labels, searches: s.searches && { total: s.searches.total, unmatched: s.searches.unmatched }, saved: s.savedNeverPlayed, abandoned: s.abandoned && { size: s.abandoned.size, unplayed: s.abandoned.unplayed } }, null, 1));
 });
+
+test('receipt leaves out empty sections and zero values', async () => {
+  const { buildReceipt } = await import('../src/receipt.js');
+  const d = loadSample();
+  const s = computeStats(d.streams, extrasOf(d), { tz, price: 11.99 });
+  const full = buildReceipt(s);
+  assert.ok(full.sections.some((x) => x.id === 'searches'));
+  // nothing searched, nothing saved, nothing hidden, no ads: those sections disappear
+  const bare = computeStats(d.streams, {}, { tz, price: 0 });
+  const rc = buildReceipt(bare);
+  const ids = rc.sections.map((x) => x.id);
+  for (const gone of ['searches', 'saved', 'abandoned', 'banned', 'ads']) assert.ok(!ids.includes(gone), gone);
+  for (const sec of rc.sections) for (const l of [...sec.lines, ...sec.detail]) if (l.t === 'row') assert.ok(!/^\$?0(\.0+)?(\s|x|%|$)/.test(l.r), `${sec.id}: ${l.l} = ${l.r}`);
+  // every section has detail to tear off to
+  for (const sec of full.sections) assert.ok(sec.detail.length > 0, sec.id);
+});

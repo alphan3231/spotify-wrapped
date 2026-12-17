@@ -15,7 +15,11 @@ python3 -m http.server 8000
 
 ES modules don't load from `file://`, so open it through a server, not by double-clicking.
 
-It starts with made-up sample data. To use your own data, click **Use my data** and pick the `.zip` from Spotify, or the `.json` files inside it.
+It starts with made-up sample data. To use your own data, tap **Use my data** (or drop the file on the receipt) and pick the `.zip` from Spotify, or the `.json` files inside it.
+
+Tap any section of the receipt to tear it off and open a slip with more detail. Back on the receipt, the pieces you opened stay torn off. Sections with nothing to show (no unplayed searches, nothing hidden) are left off the receipt.
+
+Printing and tearing make sounds, synthesized in the browser with Web Audio (`src/sound.js`, no audio files). Browsers only allow sound after a tap, so the first automatic print is silent.
 
 ## Getting your data
 
@@ -43,8 +47,9 @@ index.html        page and styles
 src/stats.js      all the stat calculations (pure functions)
 src/load.js       reads the zip / json files, allowlisted files and fields only
 src/sample.js     made-up listening year for testing and demos
-src/receipt.js    turns stats into receipt lines and HTML
-src/main.js       wires it together
+src/receipt.js    turns stats into receipt sections (summary + detail) and HTML
+src/sound.js      printer, tear and swish sounds (Web Audio)
+src/main.js       printing, tearing, the slip view, data loading
 tests/            node tests for the stats
 docs/progress.md  build log
 ```
