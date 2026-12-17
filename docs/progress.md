@@ -136,3 +136,15 @@ There's a sound on/off switch. Slow print stretches the timing for filming.
 ## 2026-12-17: analytics
 
 Added Vercel Web Analytics using the plain-HTML script tag (`/_vercel/insights/script.js`), since the page has no bundler. It loads only on the deployed site, not on localhost or the claude.ai preview. It counts anonymous page views with no cookies, and the data files never touch it. The FAQ's privacy answer now says this, instead of "no analytics". Once the Vercel project exists, turn on Web Analytics in its Analytics tab.
+
+## 2026-12-17: ready for high traffic
+
+The site has no server: each visitor's browser does all the work, and Vercel's CDN serves the same few static files. On the free plan the limits that bind first are 1M CDN requests and 100 GB of transfer a month, plus 50k Web Analytics events (once those run out, counting pauses but the site keeps working).
+
+- `scripts/build.mjs` (esbuild) bundles the 7 script files into one fingerprinted `assets/app-<hash>.js`, about 39 KB. A visit is now 3 requests (page, bundle, favicon) instead of about 10. The zip reader is renamed `assets/jszip-3.10.1.min.js` and still loads only when someone drops a zip.
+- `vercel.json`:
+  - `npm run build` builds into `dist/`.
+  - Everything under `/assets/` is cached for a year (`immutable`), so returning visitors don't hit the CDN for it.
+  - Security headers are added. The Content-Security-Policy allows only `connect-src 'self'`, so the browser itself blocks the page from sending anything to another site.
+- Development is unchanged: `src/` still runs unbundled with `python3 -m http.server`.
+- Tested the built site, with the headers applied, on both sample zips: no CSP violations, and all sections print and tear.

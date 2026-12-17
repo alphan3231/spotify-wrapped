@@ -17,3 +17,6 @@ node_modules/
 # Design-skill working files
 .taste-skill/
 .impeccable/
+
+# Build output (Vercel builds it)
+dist/
