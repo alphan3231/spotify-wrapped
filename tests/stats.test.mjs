@@ -120,3 +120,16 @@ test('Apple Music Play Activity: reads plays, joins pauses, marks skips, never k
   assert.equal(out.streams[1].skipped, true);
   assert.ok(!JSON.stringify(out).includes('10.0.0.1'));
 });
+
+test('every printed section ends with a quip that reacts to the numbers', async () => {
+  const { buildReceipt } = await import('../src/receipt.js');
+  const d = loadSample();
+  for (const price of [11.99, 0]) {
+    const rc = buildReceipt(computeStats(d.streams, extrasOf(d), { tz, price }));
+    for (const sec of rc.sections) {
+      const q = sec.lines.filter((l) => l.t === 'quip');
+      assert.equal(q.length, 1, sec.id);
+      assert.ok(q[0].text.length > 8 && !/undefined|NaN/.test(q[0].text), `${sec.id}: ${q[0].text}`);
+    }
+  }
+});
