@@ -3,6 +3,9 @@ import { loadFiles, emptyData, addFile } from './load.js';
 import { sampleFiles } from './sample.js';
 import { buildReceipt, linesHtml, toText } from './receipt.js';
 import * as sfx from './sound.js';
+import { report, watchErrors } from './report.js';
+
+watchErrors();
 
 const $ = (id) => document.getElementById(id);
 const E = {
@@ -217,6 +220,7 @@ async function useFiles(files) {
     setStatus(E.status, 'Reading…');
     const out = await loadFiles([...files], (t) => setStatus(E.status, t));
     if (!out.streams.length) {
+      report({ kind: 'format', error: { name: out.read.length ? 'NoListeningHistory' : 'NotADataDownload' }, layout: out.layout, step: 'read' });
       setStatus(E.status, out.read.length
         ? `Read ${out.read.length} files but found no listening history. Spotify zips need a StreamingHistory file; Apple's need Apple Music Play Activity.csv.`
         : "That doesn't look like a Spotify or Apple Music data download. Drop the whole zip from the email.", true);
@@ -228,6 +232,7 @@ async function useFiles(files) {
     E.readLine.textContent = `Read ${out.read.length} file${out.read.length === 1 ? '' : 's'} from your ${service(out)} data, ${out.streams.length.toLocaleString('en-US')} plays. Everything else was skipped unread.`;
     screen('price');
   } catch (e) {
+    report({ kind: 'load', error: e, layout: e?.layout, step: e?.step || 'read' });
     setStatus(E.status, "Couldn't read that: " + (e?.message || e), true);
   }
 }

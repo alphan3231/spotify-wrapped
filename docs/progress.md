@@ -148,3 +148,20 @@ The site has no server: each visitor's browser does all the work, and Vercel's C
   - Security headers are added. The Content-Security-Policy allows only `connect-src 'self'`, so the browser itself blocks the page from sending anything to another site.
 - Development is unchanged: `src/` still runs unbundled with `python3 -m http.server`.
 - Tested the built site, with the headers applied, on both sample zips: no CSP violations, and all sections print and tear.
+
+## 2026-12-17: error reports
+
+Errors on the live site report themselves automatically. Nothing from the visitor's files goes with them.
+
+- `src/report.js` catches uncaught errors and failed promises, plus two cases that are caught on purpose: a download that won't parse, and one with no listening history. `shape()` is the only thing that builds a report:
+  - the error type, never its message text (browsers sometimes quote file contents in it)
+  - `file:line:col` frames from our own scripts
+  - the page version, and the browser family
+  - for downloads, the names of recognised files and their field or column names, plus a count of other files
+  - unrecognised file and folder names are never sent
+
+  At most 5 reports per visit, de-duplicated. Off on localhost and in the claude.ai preview.
+- `api/report.js` is a Vercel Function. `api/_clean.js` rebuilds each report from allowed fields only (it never trusts the browser), adds a timestamp, and stores it as a private file in Vercel Blob at `reports/<date>/<kind>-<random>.json`. No IP or user agent is stored. Size cap 8 KB, and at most 60 a minute per instance.
+- The build now also writes `assets/app-<hash>.js.map`, without linking it from the bundle. `npm run errors` groups reports and maps bundle positions back to `src/file.js:line`.
+- Tested: a zip holding photos, notes and a broken JSON file sent only the error type, the code positions, `StreamingHistory_music_0.json` with its (empty) field list, and "2 other files". The positions map back to `load.js` lines 26, 95 and 130.
+- Setup: create a Blob store in Vercel and connect it to the project. Then, to read reports: `npx vercel link`, `npx vercel env pull .env.local`, `npm run errors`.

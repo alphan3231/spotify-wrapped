@@ -20,3 +20,8 @@ node_modules/
 
 # Build output (Vercel builds it)
 dist/
+
+# Vercel CLI link and pulled secrets (npm run errors)
+.vercel/
+.env.local
+.env*.local

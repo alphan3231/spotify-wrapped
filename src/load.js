@@ -19,6 +19,9 @@ export const kindOf = (name) => FILES.find((f) => f.re.test(name))?.kind || null
 
 // Some files in the downloads start with a byte-order mark, which parsers reject.
 const noBom = (t) => t.replace(/^\uFEFF/, '');
+// Field names (never values) of a parsed file: keys of the first record, or of the object.
+const fieldNames = (j) => (Array.isArray(j) ? (j[0] && typeof j[0] === 'object' ? Object.keys(j[0]) : []) : j && typeof j === 'object' ? Object.keys(j) : []);
+
 // Some files in the download start with a byte-order mark, which JSON.parse rejects.
 export const parseJson = (text) => JSON.parse(text.replace(/^\uFEFF/, ''));
 
@@ -73,15 +76,26 @@ const READ = {
 };
 
 export function emptyData() {
-  return { streams: [], searches: [], library: [], banned: [], playlists: [], inferences: [], marquee: [], read: [], skipped: 0, extended: false, source: null };
+  return { streams: [], searches: [], library: [], banned: [], playlists: [], inferences: [], marquee: [], read: [], skipped: 0, extended: false, source: null,
+    // the shape of what was read (file and field NAMES only), for error reports
+    layout: { files: [], otherFiles: 0 } };
 }
 
 // Adds one file's text to `out`. Returns false if the file isn't one we read.
 export function addFile(out, name, text) {
   const kind = kindOf(name);
-  if (!kind) { out.skipped++; return false; }
-  if (kind === 'apple') readApple(noBom(text), out);
-  else READ[kind](parseJson(text), out);
+  if (!kind) { out.skipped++; out.layout.otherFiles++; return false; }
+  const entry = { kind, name: name.split('/').pop(), fields: [] };
+  out.layout.files.push(entry);
+  if (kind === 'apple') {
+    const clean = noBom(text);
+    entry.fields = clean.slice(0, clean.search(/\r?\n|$/)).split(',').map((h) => h.replace(/^"|"$/g, '').trim());
+    readApple(clean, out);
+  } else {
+    const json = parseJson(text);
+    entry.fields = fieldNames(json);
+    READ[kind](json, out);
+  }
   if (kind === 'extended') out.extended = true;
   out.source = kind === 'apple' ? 'apple' : out.source === 'apple' ? 'apple' : (kind === 'basic' || kind === 'extended' ? 'spotify' : out.source);
   out.read.push(name.split('/').pop());
@@ -106,14 +120,15 @@ export async function loadFiles(files, onProgress = () => {}) {
       await openZip(await f.arrayBuffer(), queue, out, 0);
     } else if (kindOf(f.name) || /Play Activity.*\.csv$/i.test(f.name)) {
       queue.push({ name: f.name, text: () => f.text() });
-    } else out.skipped++;
+    } else { out.skipped++; out.layout.otherFiles++; }
   }
   // Basic history first so finish() can drop it if extended history is present.
   for (const q of queue) (kindOf(q.name) === 'basic' ? basic : rest).push(q);
   let i = 0;
   for (const q of [...basic, ...rest]) {
     onProgress(`Reading ${q.name.split('/').pop()} (${++i} of ${queue.length})`);
-    addFile(out, q.name, await q.text());
+    try { addFile(out, q.name, await q.text()); }
+    catch (e) { e.layout = out.layout; e.step = `parse ${kindOf(q.name)}`; throw e; }
     if (q === basic[basic.length - 1]) out._basicCount = out.streams.length;
   }
   return finish(out, out._basicCount || 0);
@@ -128,7 +143,7 @@ async function openZip(bytes, queue, out, depth) {
     if (entry.dir) return;
     if (kindOf(path)) queue.push({ name: path, text: () => entry.async('string') });
     else if (/\.zip$/i.test(path) && depth < 2) inner.push(entry);
-    else out.skipped++;
+    else { out.skipped++; out.layout.otherFiles++; }
   });
   for (const e of inner) await openZip(await e.async('arraybuffer'), queue, out, depth + 1);
 }

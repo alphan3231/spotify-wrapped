@@ -133,3 +133,29 @@ test('every printed section ends with a quip that reacts to the numbers', async 
     }
   }
 });
+
+test('error reports never carry message text or data, on either end', async () => {
+  const { shape, frames } = await import('../src/report.js');
+  const { clean } = await import('../api/_clean.js');
+  // A browser JSON error quoting the file contents, the way some browsers do
+  const err = new SyntaxError('Unexpected token in JSON at position 3: "trackName":"Pink Noise","artistName":"Lavender Ohm"');
+  err.stack = 'SyntaxError: Unexpected token "Pink Noise"\n    at readFile (https://wrapped-extended.vercel.app/assets/app-0123456789.js:1:2345)\n    at https://wrapped-extended.vercel.app/assets/app-0123456789.js:1:999\n    readApple@https://example.com/src/load.js:210:15';
+  const layout = { files: [
+    { kind: 'apple', name: 'Apple Music Play Activity.csv', fields: ['Song Name', 'Artist Name', 'Play Duration Milliseconds'] },
+    { kind: 'basic', name: "lilly's secret mix <3.json", fields: ['endTime', 'trackName', 'x'.repeat(200)] },
+  ], otherFiles: 3 };
+  const r = shape({ kind: 'load', error: err, layout, step: 'parse apple' });
+  const sent = JSON.stringify(r);
+  for (const bad of ['Pink Noise', 'Lavender Ohm', 'Unexpected token', 'lilly', 'xxxxxxxx']) assert.ok(!sent.includes(bad), bad);
+  assert.deepEqual(r.where, ['assets/app-0123456789.js:1:2345', 'assets/app-0123456789.js:1:999', 'load.js:210:15']);
+  assert.equal(r.layout.files[1].name, 'unrecognised name');
+  assert.deepEqual(frames('no frames here'), []);
+  // The server rebuilds it from allowed fields only, whatever the browser sends
+  const evil = { ...r, message: 'Pink Noise', ip: '1.2.3.4', where: ['<script>', 'assets/app-1.js:1:1'], layout: { files: [{ kind: 'x', name: 'Pink Noise by Lavender Ohm (my fav!!!)?', fields: ['ok', '<b>'] }] } };
+  const c = clean(evil);
+  assert.ok(!('message' in c) && !('ip' in c));
+  assert.deepEqual(c.where, ['assets/app-1.js:1:1']);
+  assert.equal(c.layout.files[0].name, 'unrecognised name');
+  assert.deepEqual(c.layout.files[0].fields, ['ok']);
+  assert.equal(clean({ kind: 'nope' }), null);
+});
