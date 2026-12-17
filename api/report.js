@@ -50,11 +50,19 @@ async function alertIfNew(r) {
   const marker = `seen/${await sha(sig)}.json`;
   try { await head(marker); return; } catch { /* not seen before */ }
   await put(marker, JSON.stringify({ sig, first: r.at }), { access: 'private', contentType: 'application/json', addRandomSuffix: false });
-  await fetch(hook, {
+  // The alerts channel is a forum: each new kind of error opens its own post (thread_name).
+  // If the webhook ever points at a plain text channel, Discord rejects thread_name, so retry without it.
+  const send = (extra) => fetch(hook, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: message(r), allowed_mentions: { parse: [] } }),
+    body: JSON.stringify({ content: message(r), allowed_mentions: { parse: [] }, ...extra }),
   });
+  const res = await send({ thread_name: postTitle(r) });
+  if (res.status === 400) await send({});
+}
+
+export function postTitle(r) {
+  return `${r.error} · ${r.step || r.kind} · ${r.browser}`.slice(0, 100);
 }
 
 // Built only from the cleaned report: fixed words, code positions, file and column names.
