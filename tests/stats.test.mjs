@@ -45,7 +45,7 @@ test('sample data produces every planted story', () => {
   const d = loadSample();
   const s = computeStats(d.streams, extrasOf(d), { tz, price: 11.99 });
   assert.equal(s.obsession.track, 'Heart on a Breadboard');
-  assert.ok(s.obsession.plays >= 41);
+  assert.ok(s.obsession.plays >= 41 && s.obsession.plays < 60, 'counts that day only');
   assert.match(s.obsession.day, /-08-09$/);
   assert.equal(s.session.lastTrack, 'Goodnight, Solder');
   assert.ok(s.session.ms > 5 * 3_600_000);

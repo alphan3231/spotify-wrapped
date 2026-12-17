@@ -29,3 +29,26 @@ Implementation notes, newest at the bottom.
 - Comfort song excludes your top 3 songs by time. Otherwise it's always just your #1.
 - Ghosted = 10+ plays and none in the last 60 days of the data.
 - Abandoned playlist = 5+ tracks, with the highest share of tracks never played in the history window. The basic history only covers about a year, so big old playlists score high. That's fine for the joke, but worth knowing.
+
+## 2026-12-17: receipt page
+
+**Built:**
+
+- `index.html`: the page. Drop the zip (or the json files), or click to pick it. Then it prints. Options are time zone (defaults to your device's), what you pay a month (for cost per hour), and print speed (with a slow mode for filming). Buttons: Print again, Copy as text, Back to sample.
+- `src/receipt.js`: stats become receipt lines, then HTML (thermal paper look, dashed rules, hour-by-hour bars, barcode, torn edge) or 40-column plain text. All data values are escaped.
+- `src/main.js`: wires up the drop zone, the options, and the printer animation. The paper is revealed one line-height at a time, the light blinks, and the page scrolls to follow the paper. Reduced-motion users get the whole receipt at once.
+
+**Fixed along the way:**
+
+- Obsession day showed the song's yearly plays instead of that day's (an object spread overwrote `plays`). A test now checks it.
+- Top songs are now ranked by plays, matching the number shown.
+- Long values (song names, dates) go on their own line instead of squashing the right column.
+
+**Checked:** screenshots at 1280 px (light) and 390 px (dark) showed no script errors.
+
+**Next:**
+
+- Real data when the download arrives: check which stats are boring for a real year and tune the thresholds.
+- Maybe use `Wrapped20XX.json` for a "Wrapped said / actually" line.
+- A soundtrack for each build, matching plays to project dates.
+- Add a "make yours" link on the receipt once the page is shareable.

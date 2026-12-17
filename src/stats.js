@@ -68,7 +68,7 @@ export function computeStats(streams, extras = {}, opts = {}) {
     days: days.size, from: first.day, to: last.day,
   };
   const topArtists = topBy([...artists.values()], (a) => a.ms, 5);
-  const topTracks = topBy(trackList, (t) => t.ms, 5).map(pick);
+  const topTracks = topBy(trackList, (t) => t.plays, 5).map(pick);
 
   // ---- listening clock: night owl or day listener
   const night = clock.slice(0, 5).reduce((x, y) => x + y, 0);
@@ -78,7 +78,7 @@ export function computeStats(streams, extras = {}, opts = {}) {
   // ---- obsession day: one song, played the most times in one day
   let obsession = null;
   for (const v of dayTrack.values()) if (!obsession || v.n > obsession.n) obsession = v;
-  obsession = obsession && { day: obsession.day, plays: obsession.n, ...pick(obsession.t) };
+  obsession = obsession && { ...pick(obsession.t), day: obsession.day, plays: obsession.n };
 
   // ---- couldn't commit: started a lot, skipped most of the time
   const skipped = topBy(trackList.filter((t) => t.starts >= 5 && t.skips / t.starts >= 0.5), (t) => t.skips, 3)
