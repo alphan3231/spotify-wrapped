@@ -142,11 +142,11 @@ test('error reports never carry message text or data, on either end', async () =
   err.stack = 'SyntaxError: Unexpected token "Pink Noise"\n    at readFile (https://wrapped-extended.vercel.app/assets/app-0123456789.js:1:2345)\n    at https://wrapped-extended.vercel.app/assets/app-0123456789.js:1:999\n    readApple@https://example.com/src/load.js:210:15';
   const layout = { files: [
     { kind: 'apple', name: 'Apple Music Play Activity.csv', fields: ['Song Name', 'Artist Name', 'Play Duration Milliseconds'] },
-    { kind: 'basic', name: "lilly's secret mix <3.json", fields: ['endTime', 'trackName', 'x'.repeat(200)] },
+    { kind: 'basic', name: "my secret mix <3.json", fields: ['endTime', 'trackName', 'x'.repeat(200)] },
   ], otherFiles: 3 };
   const r = shape({ kind: 'load', error: err, layout, step: 'parse apple' });
   const sent = JSON.stringify(r);
-  for (const bad of ['Pink Noise', 'Lavender Ohm', 'Unexpected token', 'lilly', 'xxxxxxxx']) assert.ok(!sent.includes(bad), bad);
+  for (const bad of ['Pink Noise', 'Lavender Ohm', 'Unexpected token', 'secret mix', 'xxxxxxxx']) assert.ok(!sent.includes(bad), bad);
   assert.deepEqual(r.where, ['assets/app-0123456789.js:1:2345', 'assets/app-0123456789.js:1:999', 'load.js:210:15']);
   assert.equal(r.layout.files[1].name, 'unrecognised name');
   assert.deepEqual(frames('no frames here'), []);
