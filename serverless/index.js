@@ -68,15 +68,12 @@ async function alertIfNew(r, env) {
   await env.REPORTS.put(marker, JSON.stringify({ sig, first: r.at }), {
     httpMetadata: { contentType: 'application/json' },
   });
-  // The alerts channel is a forum: each new kind of error opens its own post (thread_name).
-  // If the webhook ever points at a plain text channel, Discord rejects thread_name, so retry without it.
-  const send = (extra) => fetch(hook, {
+  // the alerts channel is a plain text channel: one message per new kind of error
+  await fetch(hook, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ content: message(r), allowed_mentions: { parse: [] }, ...extra }),
+    body: JSON.stringify({ content: message(r), allowed_mentions: { parse: [] } }),
   });
-  const res = await send({ thread_name: postTitle(r) });
-  if (res.status === 400) await send({});
 }
 
 export function postTitle(r) {
