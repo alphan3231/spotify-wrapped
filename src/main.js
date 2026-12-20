@@ -127,7 +127,17 @@ function printOut(sound) {
   raf = requestAnimationFrame(tick);
 }
 
+// one more receipt on the content dashboard's analytics: an empty request, with nothing from the data in it
+function countReceipt() {
+  try {
+    navigator.sendBeacon?.('https://cupid-content.william112.workers.dev/content/use/wrapped-extended');
+  } catch {
+    // counting is never worth breaking the receipt over
+  }
+}
+
 function printNow() {
+  if (!isSample) countReceipt();
   screen('done');
   E.doneH.textContent = isSample ? 'A sample receipt' : 'Your receipt';
   setStatus(E.doneStatus, isSample

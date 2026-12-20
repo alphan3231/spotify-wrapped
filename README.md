@@ -2,7 +2,7 @@
 
 Turns a Spotify data download into an animated digital receipt of your year in music. It shows the stats Wrapped doesn't: listening by hour, your most-skipped songs, the song you ghosted, your longest session, saved songs you never played, and the listening Wrapped didn't count (after Nov 15).
 
-Works with Spotify and Apple Music downloads. Everything runs in your browser: your files are never uploaded, and nothing is saved. The deployed site counts anonymous page views at Cloudflare's edge (no cookies, no script); it never sees anything from your files. If something breaks, the page sends an anonymous error report to its own `/api/report` (error type, where in the code, and file/column names if a download didn't match; never songs, times, searches or the error's text), stored in Cloudflare R2. Read them with `npm run errors`.
+Works with Spotify and Apple Music downloads. Everything runs in your browser: your files are never uploaded, and nothing is saved. The deployed site counts anonymous page views with Cloudflare Web Analytics (no cookies), and each printed receipt sends an empty +1 to the content dashboard; neither ever sees anything from your files. If something breaks, the page sends an anonymous error report to its own `/api/report` (error type, where in the code, and file/column names if a download didn't match; never songs, times, searches or the error's text), stored in Cloudflare R2. Read them with `npm run errors`.
 
 ## Run it
 
